@@ -190,6 +190,8 @@ assess_production <- function(lengths, priors, trophic_level = NA_real_,
 #' @param scientific_names Character vector of taxon names.
 #' @param fao_areas Optional FAO area codes for coarse taxa.
 #' @param version FishBase / SeaLifeBase release. See [resolve_db_version()].
+#' @param alpha3_codes Optional FAO codes, one per name, so names FishBase files
+#'   differently are also searched under [taxa_search_aliases()].
 #'
 #' @return A tibble: `scientific_name`, `trophic_level`, `n_species_tl`. Empty
 #'   when FishBase cannot be read (callers then fall back to `x_low`).
@@ -197,7 +199,7 @@ assess_production <- function(lengths, priors, trophic_level = NA_real_,
 #' @keywords workflow modeling
 #' @export
 get_trophic_levels <- function(scientific_names, fao_areas = NULL,
-                               version = "latest") {
+                               version = "latest", alpha3_codes = NULL) {
   empty <- tibble::tibble(
     scientific_name = character(), trophic_level = numeric(),
     n_species_tl = integer()
@@ -207,16 +209,21 @@ get_trophic_levels <- function(scientific_names, fao_areas = NULL,
     return(empty)
   }
 
-  expand <- function(names) {
+  expand <- function(names, codes = NA_character_) {
     expand_taxonomic_info(
-      data.frame(alpha3_code = NA_character_, scientific_name = names),
+      data.frame(alpha3_code = codes, scientific_name = names),
       strip_parentheticals = TRUE, version = version
     )
   }
+  taxa <- dplyr::distinct(tibble::tibble(
+    alpha3_code = alpha3_codes %||% NA_character_,
+    scientific_name = scientific_names
+  )) |>
+    dplyr::filter(!is.na(.data$scientific_name))
 
   out <- tryCatch(
     {
-      mem <- expand(nms)
+      mem <- expand(taxa$scientific_name, taxa$alpha3_code)
       coarse <- !.is_species_level(mem$original_name)
       if (!is.null(fao_areas) && any(coarse)) {
         mem <- dplyr::bind_rows(

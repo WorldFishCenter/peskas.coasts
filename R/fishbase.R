@@ -214,10 +214,14 @@ filter_by_fao_area <- function(expanded, fao_areas, version = "latest") {
 #'   unmatched. See Details.
 #' @param version FishBase / SeaLifeBase release to read. Defaults to
 #'   `"latest"`, which is not a fixed dataset — see [resolve_db_version()].
+#' @param aliases Extra names to search per `alpha3_code`, from
+#'   [taxa_search_aliases()]. They are added to `scientific_name`, never
+#'   replace it. `NULL` searches `scientific_name` only.
 #'
 #' @return A tibble with columns:
 #'   - `alpha3_code`: Passed through from input.
-#'   - `original_name`: The original `scientific_name` value.
+#'   - `original_name`: The original `scientific_name` value, also for species
+#'     found through an alias.
 #'   - `SpecCode`: FishBase / SeaLifeBase species identifier.
 #'   - `species_found`: Matched binomial species name.
 #'   - `server`: Source database (`"fishbase"` or `"sealifebase"`).
@@ -237,15 +241,17 @@ filter_by_fao_area <- function(expanded, fao_areas, version = "latest") {
 #' tribes (`"Thunnini"`), infraorders (`"Reptantia"`, `"Brachyura"`), informal
 #' groupings (`"Osteichthyes"`, `"Algae"`, `"Selachimorpha"`) — nor for
 #' superseded binomials (`"Leiognathus equulus"`, which FishBase now lists as
-#' *Leiognathus equula*). Such taxa need a synonym or common-name route.
+#' *Leiognathus equula*). Codes listed in [taxa_search_aliases()] are also
+#' searched under the names given there.
 #'
 #' `strip_parentheticals` exists because some FAO names carry an alternative
 #' name in brackets. Three appear in the Peskas frame:
 #' `"Haemulidae (=Pomadasyidae)"`, `"Selachimorpha (Pleurotremata)"` and
-#' `"Labridae (ex Scaridae)"`. It is off by default precisely because turning it
-#' on changes results for taxa that existing pipelines already publish — with it
-#' on, `Haemulidae` gains 138 species and `Labridae` 569, where today both match
-#' nothing. Enable it deliberately, per pipeline, and re-baseline when you do.
+#' `"Labridae (ex Scaridae)"`. It is off by default because turning it on
+#' changes results for taxa that existing pipelines already publish: with it on,
+#' `Labridae` gains 569 species where today it matches nothing. `GRX`
+#' (*Haemulidae*) and `SKH` resolve through [taxa_search_aliases()] either way.
+#' Enable it deliberately, per pipeline, and re-baseline when you do.
 #'
 #' @keywords taxa
 #' @export
@@ -267,7 +273,8 @@ filter_by_fao_area <- function(expanded, fao_areas, version = "latest") {
 expand_taxonomic_info <- function(
   data,
   strip_parentheticals = FALSE,
-  version = "latest"
+  version = "latest",
+  aliases = taxa_search_aliases()
 ) {
   master_taxa <- get_taxa_backbone(version = version)
 
@@ -282,7 +289,7 @@ expand_taxonomic_info <- function(
     dplyr::filter(!is.na(.data$search_name)) |>
     dplyr::distinct()
 
-  matched <- data |>
+  searched <- data |>
     dplyr::mutate(
       search_name = stringr::str_replace(.data$scientific_name, " spp$", ""),
       search_name = if (isTRUE(strip_parentheticals)) {
@@ -292,7 +299,23 @@ expand_taxonomic_info <- function(
       } else {
         .data$search_name
       }
-    ) |>
+    )
+  if (!is.null(aliases)) {
+    searched <- dplyr::bind_rows(
+      searched,
+      dplyr::inner_join(
+        dplyr::distinct(data, .data$alpha3_code, .data$scientific_name),
+        dplyr::select(aliases, "alpha3_code", search_name = "scientific_name"),
+        by = "alpha3_code",
+        relationship = "many-to-many"
+      ) |>
+        # A name the caller already searches for that code would count its
+        # species twice.
+        dplyr::anti_join(searched, by = c("alpha3_code", "search_name"))
+    )
+  }
+
+  matched <- searched |>
     dplyr::inner_join(taxa_dictionary, by = "search_name") |>
     dplyr::select(
       "alpha3_code",
@@ -314,6 +337,118 @@ expand_taxonomic_info <- function(
   }
 
   matched
+}
+
+#' Extra names to search for taxa FishBase files under another name
+#'
+#' @description
+#' Some FAO (ASFIS) reference names match no species in the FishBase /
+#' SeaLifeBase backbone: a genus has moved, an ending is spelt differently, or
+#' the name is a rank the backbone does not carry. Such a code gets no species,
+#' so no traits, no length limits and no length-weight coefficients. This table
+#' gives the names to search for it instead, one row per name, and is the one
+#' list every Peskas pipeline uses.
+#'
+#' [expand_taxonomic_info()] searches these names **in addition** to the name it
+#' is given, so nothing that already matches can lose species. The Mozambique
+#' and Zanzibar pipelines replace the reference name with them, which gives the
+#' same result because of the rule below.
+#'
+#' @details
+#' Add a row only where the code's reference name matches nothing in the
+#' backbone at the pinned release. Take the name the FishBase or SeaLifeBase
+#' synonyms table points to, and confirm it is the same fish: species code,
+#' common name and author. `CLP` is the one exception: *Clupeidae* still
+#' matches, but none of its species is recorded in FAO 51, so replacing it
+#' there gives the same result as adding to it. Four groups:
+#'
+#' \describe{
+#'   \item{Synonyms}{Names valid when ASFIS was written and since moved to
+#'     another genus. Most are carangids, *Carangoides* having been split across
+#'     *Ferdauia*, *Platycaranx*, *Atropus*, *Turrum* and *Kaiwarinus*; then
+#'     cuttlefish (*Sepia* split across *Rhombosepion*, *Ascarosepion* and
+#'     *Acanthosepion*), mullets and ponyfish. `VMX` is *Valamugil*, a genus the
+#'     backbone no longer carries; its species went to *Osteomugil* and
+#'     *Moolgarda*, so both are searched. `GQV` (*Plectorhinchus orientalis*) is
+#'     a synonym of *P. vittatus* and a misapplied name for *P. picus*; only the
+#'     former is used.}
+#'   \item{Spellings}{`CEJ`, `ESR`, `KHF`, `LGE`, `PKT`, `RPO`, `RQF`, `SYQ`,
+#'     `YDZ` and `ZEV` differ from FishBase by an epithet ending or a doubled
+#'     consonant. `CEJ`'s author differs between ASFIS and FishBase, but the
+#'     synonym record and the common name agree.}
+#'   \item{Ranks the backbone does not carry}{`TUN` is the tribe *Thunnini*, so
+#'     its five genera are searched. `SKH` is the superorder *Selachimorpha*,
+#'     searched as *Carcharhiniformes*. FishBase moved the tropical sardines out
+#'     of `CLP`'s *Clupeidae* into *Dorosomatidae*, which is searched too.}
+#'   \item{Broken ASFIS strings}{`HES` is truncated
+#'     (`Herklotsichthys quadrimaculat.`) and `GRX` carries a parenthetical,
+#'     `Haemulidae (=Pomadasyidae)`.}
+#' }
+#'
+#' `CRA` (*Brachyura*) and `CUX` (*Holothuroidea*) are deliberately absent:
+#' choosing a target would mean deciding which crab or sea cucumber families a
+#' country lands, not reading a synonym off a table.
+#'
+#' @return A tibble with `alpha3_code`, `scientific_name` and `rank`
+#'   (`"Species"`, `"Genus"`, `"Family"` or `"Order"`). Several rows may share an
+#'   `alpha3_code`; all of them are searched.
+#' @keywords taxa
+#' @export
+taxa_search_aliases <- function() {
+  dplyr::tribble(
+    ~alpha3_code, ~scientific_name, ~rank,
+    "CEJ", "Cociella crocodilus",             "Species",
+    "CLP", "Dorosomatidae",                   "Family",
+    "CRF", "Ferdauia ferdau",                 "Species",
+    "EJH", "Rhombosepion prashadi",           "Species",
+    "EJX", "Ascarosepion latimanus",          "Species",
+    "ESR", "Stolephorus commersonnii",        "Species",
+    "EYV", "Thrissina vitrirostris",          "Species",
+    "GQV", "Plectorhinchus vittatus",         "Species",
+    "GRX", "Haemulidae",                      "Family",
+    "HES", "Herklotsichthys quadrimaculatus", "Species",
+    "IAH", "Acanthosepion pharaonis",         "Species",
+    "IDY", "Planiliza alata",                 "Species",
+    "KHF", "Charybdis feriata",               "Species",
+    "LCZ", "Equulites leuciscus",             "Species",
+    "LGE", "Leiognathus equula",              "Species",
+    "LGU", "Karalla dussumieri",              "Species",
+    "LTD", "Scyris indica",                   "Species",
+    "LZD", "Chelon dumerili",                 "Species",
+    "LZM", "Planiliza macrolepis",            "Species",
+    "LZV", "Ellochelon vaigiensis",           "Species",
+    "NAP", "Mierspenaeopsis sculptilis",      "Species",
+    "NGC", "Turrum coeruleopinnatum",         "Species",
+    "NGH", "Platycaranx chrysophrys",         "Species",
+    "NGQ", "Kaiwarinus equula",               "Species",
+    "NGR", "Atropus armatus",                 "Species",
+    "NGS", "Platycaranx malabaricus",         "Species",
+    "NGU", "Turrum fulvoguttatum",            "Species",
+    "NGY", "Turrum gymnostethus",             "Species",
+    "OJD", "Uroteuthis duvaucelii",           "Species",
+    "OQC", "Octopus cyanea",                  "Species",
+    "PKT", "Pomadasys multimaculatus",        "Species",
+    "RPO", "Parupeneus macronemus",           "Species",
+    "RQF", "Parupeneus heptacantha",          "Species",
+    "SKH", "Carcharhiniformes",               "Order",
+    "SRQ", "Ratabulus prionotus",             "Species",
+    "SYQ", "Strongylura leiurus",             "Species",
+    "TUN", "Allothunnus",                     "Genus",
+    "TUN", "Auxis",                           "Genus",
+    "TUN", "Euthynnus",                       "Genus",
+    "TUN", "Katsuwonus",                      "Genus",
+    "TUN", "Thunnus",                         "Genus",
+    "ULE", "Atropus mentalis",                "Species",
+    "UPG", "Upeneus taeniopterus",            "Species",
+    "UTI", "Deveximentum insidiator",         "Species",
+    "VCC", "Moolgarda crenilabis",            "Species",
+    "VMC", "Osteomugil cunnesius",            "Species",
+    "VMH", "Moolgarda seheli",                "Species",
+    "VMX", "Osteomugil",                      "Genus",
+    "VMX", "Moolgarda",                       "Genus",
+    "YDZ", "Synodontis zambezensis",          "Species",
+    "ZEV", "Zebrasoma velifer",               "Species"
+  )
 }
 
 #' Length-Weight Coefficients for Expanded Taxa

@@ -79,3 +79,49 @@ test_that("expand_taxonomic_info logs the names it drops", {
   expect_match(paste(logs, collapse = " "), "Caesionidae")
   expect_equal(out$alpha3_code, "EMP")
 })
+
+test_that("expand_taxonomic_info also searches the alias names of a code", {
+  backbone <- tibble::tibble(
+    SpecCode = c(1L, 2L),
+    sci_name = c("Leiognathus equula", "Sardinella gibbosa"),
+    Genus = c("Leiognathus", "Sardinella"),
+    Species = c("equula", "gibbosa"),
+    Family = c("Leiognathidae", "Dorosomatidae"),
+    Order = c("Acanthuriformes", "Clupeiformes"),
+    Class = "Teleostei",
+    server = "fishbase"
+  )
+  testthat::local_mocked_bindings(get_taxa_backbone = function(...) backbone)
+  taxa <- data.frame(
+    alpha3_code = c("LGE", "CLP"),
+    scientific_name = c("Leiognathus equulus", "Clupeidae")
+  )
+
+  out <- suppressMessages(expand_taxonomic_info(taxa))
+  # The name as given is kept, so callers can join back on it.
+  expect_setequal(out$original_name, c("Leiognathus equulus", "Clupeidae"))
+  expect_setequal(out$species_found, c("Leiognathus equula", "Sardinella gibbosa"))
+
+  # Without aliases neither name matches the backbone.
+  utils::capture.output(
+    none <- expand_taxonomic_info(taxa, aliases = NULL),
+    type = "message"
+  )
+  expect_equal(nrow(none), 0)
+
+  # A name with no code is searched as given, with no alias.
+  utils::capture.output(
+    no_code <- expand_taxonomic_info(
+      data.frame(alpha3_code = NA_character_, scientific_name = "Leiognathus equulus")
+    ),
+    type = "message"
+  )
+  expect_equal(nrow(no_code), 0)
+
+  # An alias the caller already searches for that code is not counted twice.
+  twice <- suppressMessages(expand_taxonomic_info(data.frame(
+    alpha3_code = "CLP",
+    scientific_name = c("Clupeidae", "Dorosomatidae")
+  )))
+  expect_equal(sum(twice$species_found == "Sardinella gibbosa"), 1)
+})

@@ -4,7 +4,12 @@
 \alias{expand_taxonomic_info}
 \title{Expand Taxa to FishBase / SeaLifeBase Species Matches}
 \usage{
-expand_taxonomic_info(data, strip_parentheticals = FALSE, version = "latest")
+expand_taxonomic_info(
+  data,
+  strip_parentheticals = FALSE,
+  version = "latest",
+  aliases = taxa_search_aliases()
+)
 }
 \arguments{
 \item{data}{A data frame with at minimum the following columns:
@@ -23,12 +28,17 @@ unmatched. See Details.}
 
 \item{version}{FishBase / SeaLifeBase release to read. Defaults to
 \code{"latest"}, which is not a fixed dataset — see \code{\link[=resolve_db_version]{resolve_db_version()}}.}
+
+\item{aliases}{Extra names to search per \code{alpha3_code}, from
+\code{\link[=taxa_search_aliases]{taxa_search_aliases()}}. They are added to \code{scientific_name}, never
+replace it. \code{NULL} searches \code{scientific_name} only.}
 }
 \value{
 A tibble with columns:
 \itemize{
 \item \code{alpha3_code}: Passed through from input.
-\item \code{original_name}: The original \code{scientific_name} value.
+\item \code{original_name}: The original \code{scientific_name} value, also for species
+found through an alias.
 \item \code{SpecCode}: FishBase / SeaLifeBase species identifier.
 \item \code{species_found}: Matched binomial species name.
 \item \code{server}: Source database (\code{"fishbase"} or \code{"sealifebase"}).
@@ -55,15 +65,17 @@ resolves nothing for names that are not ranks those databases carry —
 tribes (\code{"Thunnini"}), infraorders (\code{"Reptantia"}, \code{"Brachyura"}), informal
 groupings (\code{"Osteichthyes"}, \code{"Algae"}, \code{"Selachimorpha"}) — nor for
 superseded binomials (\code{"Leiognathus equulus"}, which FishBase now lists as
-\emph{Leiognathus equula}). Such taxa need a synonym or common-name route.
+\emph{Leiognathus equula}). Codes listed in \code{\link[=taxa_search_aliases]{taxa_search_aliases()}} are also
+searched under the names given there.
 
 \code{strip_parentheticals} exists because some FAO names carry an alternative
 name in brackets. Three appear in the Peskas frame:
 \code{"Haemulidae (=Pomadasyidae)"}, \code{"Selachimorpha (Pleurotremata)"} and
-\code{"Labridae (ex Scaridae)"}. It is off by default precisely because turning it
-on changes results for taxa that existing pipelines already publish — with it
-on, \code{Haemulidae} gains 138 species and \code{Labridae} 569, where today both match
-nothing. Enable it deliberately, per pipeline, and re-baseline when you do.
+\code{"Labridae (ex Scaridae)"}. It is off by default because turning it on
+changes results for taxa that existing pipelines already publish: with it on,
+\code{Labridae} gains 569 species where today it matches nothing. \code{GRX}
+(\emph{Haemulidae}) and \code{SKH} resolve through \code{\link[=taxa_search_aliases]{taxa_search_aliases()}} either way.
+Enable it deliberately, per pipeline, and re-baseline when you do.
 }
 \examples{
 \dontrun{

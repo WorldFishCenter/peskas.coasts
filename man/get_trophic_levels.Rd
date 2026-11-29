@@ -4,7 +4,12 @@
 \alias{get_trophic_levels}
 \title{Trophic Levels for Species and Coarse Taxa from FishBase}
 \usage{
-get_trophic_levels(scientific_names, fao_areas = NULL, version = "latest")
+get_trophic_levels(
+  scientific_names,
+  fao_areas = NULL,
+  version = "latest",
+  alpha3_codes = NULL
+)
 }
 \arguments{
 \item{scientific_names}{Character vector of taxon names.}
@@ -12,6 +17,9 @@ get_trophic_levels(scientific_names, fao_areas = NULL, version = "latest")
 \item{fao_areas}{Optional FAO area codes for coarse taxa.}
 
 \item{version}{FishBase / SeaLifeBase release. See \code{\link[=resolve_db_version]{resolve_db_version()}}.}
+
+\item{alpha3_codes}{Optional FAO codes, one per name, so names FishBase files
+differently are also searched under \code{\link[=taxa_search_aliases]{taxa_search_aliases()}}.}
 }
 \value{
 A tibble: \code{scientific_name}, \code{trophic_level}, \code{n_species_tl}. Empty

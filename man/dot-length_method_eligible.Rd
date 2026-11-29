@@ -4,12 +4,19 @@
 \alias{.length_method_eligible}
 \title{Which Taxa Can Take Teleost Length-Based Methods?}
 \usage{
-.length_method_eligible(scientific_names, version = "latest")
+.length_method_eligible(
+  scientific_names,
+  version = "latest",
+  alpha3_codes = NULL
+)
 }
 \arguments{
 \item{scientific_names}{Character vector of taxon names.}
 
 \item{version}{FishBase / SeaLifeBase release. See \code{\link[=resolve_db_version]{resolve_db_version()}}.}
+
+\item{alpha3_codes}{Optional FAO codes, one per name, so names FishBase files
+differently are also searched under \code{\link[=taxa_search_aliases]{taxa_search_aliases()}}.}
 }
 \value{
 A tibble: \code{scientific_name}, \code{eligible} (logical).

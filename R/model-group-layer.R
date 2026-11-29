@@ -419,7 +419,7 @@ assess_group_layer <- function(
   # Rays, sharks and invertebrates (e.g. Aetobatus, Loligo, Octopodidae) are
   # outside teleost length methods.
   eligible <- .fb_retry(
-    function() .length_method_eligible(pool$scientific_name, version = version),
+    function() .length_method_eligible(pool$scientific_name, version = version, alpha3_codes = pool$catch_taxon),
     ok = function(x) isTRUE(attr(x, "fishbase_ok")),
     what = "group taxon screening", version = version
   )
@@ -452,7 +452,7 @@ assess_group_layer <- function(
 
     trophic <- if (isTRUE(production)) {
       .fb_retry(
-        function() get_trophic_levels(cc$scientific_name, fao_areas = areas, version = version),
+        function() get_trophic_levels(cc$scientific_name, fao_areas = areas, version = version, alpha3_codes = cc$catch_taxon),
         ok = function(x) nrow(x) > 0,
         what = paste("group trophic levels,", country), version = version
       )

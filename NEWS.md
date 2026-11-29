@@ -1,3 +1,15 @@
+# coasts 4.29.0
+
+## One list of FishBase names for every country
+
+* **FIXED** 36 species groups whose names FishBase spells or files differently, among them cinnabar goatfish, fringelip mullet, most trevallies, cuttlefish, big blue octopus and tunas not identified to species, get their species traits and length limits. On the dashboards, the share of catch with no vulnerability score falls, most in Timor-Leste, from 9% to none.
+* **CHANGED** Herrings and sardines not identified to species also count the tropical sardines FishBase has moved to a family of their own, which raises their upper length limit from 20 to 73 cm. The stock assessment's herring and sardine groups take their reference values from both families too; no stock changes status.
+
+## Parrotfish and fusiliers are back in the species traits
+
+* **FIXED** The species traits behind the dashboards' vulnerability and size views, and the length limits that check measured fish in Kenya, Zanzibar and Mozambique, include parrotfish and fusiliers again. A newer FishBase release had left both groups without any species. FishBase is now read at release 25.04, the one the country pipelines use, for these traits and for the stock assessment.
+* **CHANGED** Other species' vulnerability scores follow release 25.04 too, which moves the dashboards' shares of catch by vulnerability band by up to 3 points.
+
 # coasts 4.28.1
 
 ## Timor-Leste fish groups compared with both of its seas

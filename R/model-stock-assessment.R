@@ -94,11 +94,14 @@
 #'
 #' @param scientific_names Character vector of taxon names.
 #' @param version FishBase / SeaLifeBase release. See [resolve_db_version()].
+#' @param alpha3_codes Optional FAO codes, one per name, so names FishBase files
+#'   differently are also searched under [taxa_search_aliases()].
 #'
 #' @return A tibble: `scientific_name`, `eligible` (logical).
 #'
 #' @keywords internal
-.length_method_eligible <- function(scientific_names, version = "latest") {
+.length_method_eligible <- function(scientific_names, version = "latest",
+                                    alpha3_codes = NULL) {
   nms <- unique(stats::na.omit(scientific_names))
   out <- tibble::tibble(scientific_name = nms)
   if (length(nms) == 0) {
@@ -108,7 +111,11 @@
   shares <- tryCatch(
     {
       mem <- expand_taxonomic_info(
-        data.frame(alpha3_code = NA_character_, scientific_name = nms),
+        dplyr::distinct(tibble::tibble(
+          alpha3_code = alpha3_codes %||% NA_character_,
+          scientific_name = scientific_names
+        )) |>
+          dplyr::filter(!is.na(.data$scientific_name)),
         strip_parentheticals = TRUE, version = version
       )
       cls <- get_taxa_backbone(version = version) |>
@@ -1029,7 +1036,7 @@ run_stock_assessment <- function(
   # invertebrates: screen them out before ranking.
   fb_version <- resolve_db_version(conf)
   eligible <- .fb_retry(
-    function() .length_method_eligible(candidates$scientific_name, version = fb_version),
+    function() .length_method_eligible(candidates$scientific_name, version = fb_version, alpha3_codes = candidates$catch_taxon),
     ok = function(x) isTRUE(attr(x, "fishbase_ok")),
     what = "taxon screening", version = fb_version
   )
@@ -1060,7 +1067,7 @@ run_stock_assessment <- function(
   # Trophic levels set the harvestable share x of production.
   trophic <- if (isTRUE(production)) {
     .fb_retry(
-      function() get_trophic_levels(priority$scientific_name, version = fb_version),
+      function() get_trophic_levels(priority$scientific_name, version = fb_version, alpha3_codes = priority$catch_taxon),
       ok = function(x) nrow(x) > 0,
       what = "species trophic levels", version = fb_version
     )
