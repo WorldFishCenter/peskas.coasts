@@ -48,7 +48,8 @@ devtools::document()    # after any roxygen change; man/ is committed
 - **API district-months.** `export_portal` also writes `district-months__*.parquet` to
   `<country>/aggregated/` in the peskas-api bucket (`api_district_months`): `districts_summaries`
   keyed by GAUL code plus both methods' estimates and the ARTFISH relative errors
-  (`fao_district_error`). Its 23 columns are a contract with peskas-api's `field_metadata.py`
+  (`fao_district_error`), unless the country's config sets `api.own_district_months`
+  (Timor-Leste, whose pipeline writes its own). Its 23 columns are a contract with peskas-api's `field_metadata.py`
   (`tests/testthat/test-api-district-months.R` pins them).
 - **Portal.** `export_portal` runs once per country, called from each country pipeline with
   that country's config (`conf$country`), and pushes the `summarize_data()` tables to the

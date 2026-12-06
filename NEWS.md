@@ -1,3 +1,14 @@
+# coasts 4.30.0
+
+## Nutrients and fishing habitats for every country
+
+* **NEW** Species traits carry seven nutrients per 100 g, with FAO values for shellfish and family or country averages where a species has none.
+* **NEW** Dashboards receive catch and earnings per fisher per hour by fishing habitat and gear, and each species' catch by habitat; Kenya's come from KEFS surveys only.
+* **NEW** A country can show its municipalities on its dashboard instead of its districts, as Timor-Leste will.
+* **FIXED** A district's monthly average of fishers and trip hours no longer goes blank when one trip left them out.
+* **CHANGED** Timor-Leste's monthly district figures in the data API come from its own pipeline only, so a failed run keeps the last good ones.
+* **CHANGED** Timor-Leste's species traits come from the species of its own seas, the eastern Indian Ocean and the western Pacific, instead of the western Indian Ocean.
+
 # coasts 4.29.0
 
 ## One list of FishBase names for every country

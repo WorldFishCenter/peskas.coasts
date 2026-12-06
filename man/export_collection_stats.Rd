@@ -33,7 +33,8 @@ logins and its flags name the reporting region instead, one enumerator
 each, so there regions are counted.
 \item GPS trips: the country's \code{pds-trips} file for the country row; for a
 district row, the trips \code{\link[=generate_fleet_analysis]{generate_fleet_analysis()}} places in it
-(\verb{<country>-aggregated}).
+(\verb{<country>-aggregated}), none where a country's model replaces it
+(Timor-Leste).
 }
 
 Rows are matched on \code{key} (\code{kenya}, \code{kenya-103651}), so each run overwrites

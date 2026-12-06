@@ -71,4 +71,15 @@ test_that("summarise_collection counts each submission once, at both levels", {
     )
   )
   expect_true(all(is.na(out$gps_trips[out$level == "district"])))
+
+  # From Timor-Leste 5.11.0 its model writes an empty fleet.
+  out <- summarise_collection(
+    "timor", raw, character(), flags, pds_trips, timor_fleet[0, ], geo
+  )
+  expect_true(all(is.na(out$gps_trips[out$level == "district"])))
+  expect_equal(out$gps_trips[out$level == "country"], 3)
+  # A missing fleet must not pass for one without trips.
+  expect_error(
+    summarise_collection("timor", raw, character(), flags, pds_trips, NULL, geo)
+  )
 })

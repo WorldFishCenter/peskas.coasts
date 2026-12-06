@@ -211,6 +211,11 @@ default:
       taxa_enriched:
         file_prefix: taxa-fishbase-enriched
         version: latest
+        # A table for each country fishing beyond the areas above, read
+        # through its own taxa_enriched.file_prefix.
+        other_areas:
+          - fao_areas: [57, 71] # Timor-Leste
+            file_prefix: taxa-fishbase-enriched-57-71
   airtable:
     token: !expr Sys.getenv('AIRTABLE_TOKEN')
     frame:

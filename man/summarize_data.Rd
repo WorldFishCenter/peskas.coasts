@@ -15,7 +15,8 @@ summarize_data(
 to keep out of the \strong{country dashboard} summaries (e.g. legacy sources or
 forms that should not surface there). Rows matching these ids are dropped
 from \code{monthly_summaries}, \code{taxa_summaries}, \code{districts_summaries},
-\code{gear_summaries}, \code{length_summaries} and \code{gear_taxa_summaries}. They are \strong{kept} in \code{all_monthly_summaries} and in
+\code{gear_summaries}, \code{length_summaries}, \code{gear_taxa_summaries} and the two
+habitat tables. They are \strong{kept} in \code{all_monthly_summaries} and in
 \verb{<country>_fishery_metrics}, which feed the multi-country coasts portal.
 Defaults to \code{NULL}, in which case the list is
 read from the package config at \code{surveys$summaries$exclude_dashboard_ids}
@@ -61,14 +62,22 @@ district, and month
 trip by district (with its GAUL level 1 and 2 codes and names)
 \item Gear summaries: Performance metrics by gear type
 \item Grid summaries: Downloaded from cloud storage
-\item Taxa traits: one row per landed taxon with its FishBase traits (from
-the \code{taxa_enriched} table \code{\link[=enrich_taxa]{enrich_taxa()}} writes to the hub bucket)
+\item Taxa traits: one row per landed taxon with its FishBase traits and
+nutrients per 100 g (from the \code{taxa_enriched} table \code{\link[=enrich_taxa]{enrich_taxa()}}
+writes to the hub bucket)
 \item Length summaries: recorded catch per length class, species, gear,
 district and month. Where a country's API rows carry the mean length
 of the fish measured (Kenya's KEFS), the classes hold those averages
 \item Gear taxa summaries: recorded catch and trips per gear, species,
 district and month
+\item Habitat summaries: CPUE and RPUE per habitat fished (the form's
+answer), gear, district and month
+\item Habitat taxa summaries: recorded catch and trips per habitat fished,
+species, district and month
 }
+\item A country whose config sets \code{surveys.summaries.dashboard_districts} gets
+its dashboard summaries per GAUL level 1 unit;
+\code{all_monthly_summaries} and \verb{<country>_fishery_metrics} keep GAUL level 2
 \item Uploads all summaries to cloud storage as versioned parquet files
 }
 

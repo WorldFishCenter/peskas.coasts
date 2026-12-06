@@ -1,0 +1,40 @@
+group,fao_code,food_id,food_name,protein_g,calcium_mg,iron_mg,zinc_mg,selenium_ug,vitamin_a_ug,omega3_g
+clam,CLV,93025,"Venus clams, flesh, raw",9.2,183,6.6,1.17,110,79,
+clam,SVE,93026,"Striped venus, flesh, raw",9.23,223,7.7,1.26,130,79,0.46
+crab,CAD,92008,"Jonah crabs/Rock crabs, flesh, raw",17.6,65,0.5,4.43,45,17,
+crab,CRB,92013,"Blue crab, flesh, raw",15.9,92,0.7,3.54,37,58,0.24
+crab,CRE,92010,"Edible crab, flesh, raw (New Zealand)",15.5,52,0.6,4.59,53,7,
+crab,DUN,92009,"Dungeness crab, meat, raw",18.1,46,0.4,4.27,37,27,0.17
+crab,MUD,92015,"Indo-Pacific swamp crab, flesh, raw",14.7,190,1.8,3.25,55,58,
+crab,PCR,92011,"Tanner crabs, flesh, raw",18.5,83,2.5,2.8,35,45,0.3
+crab,SCD,92014,"Blue swimming crab, flesh, raw",19.9,120,0.4,2.45,57,58,0.18
+crab,SWM,92012,"Swimming crabs, etc., flesh, raw",17.2,153,1.2,3.04,57,58,
+lobster,LBA,92017,"American lobster, flesh, raw",16.4,47,0.2,2.9,85,7,0.13
+lobster,LBE,92018,"European lobster, flesh, raw",18,46,0.2,2.6,56,7,0.05
+lobster,LOR,92021,"Red rock lobster, flesh, raw",21.7,40,0.3,1.93,29,2,
+lobster,NEP,92019,"Norway lobster, flesh, raw",18.9,74,2.2,1.68,54,7,0.1
+lobster,NEX,92016,"True lobsters/Lobsterettes, flesh, raw",18.1,66,1.2,2.25,63,7,0.15
+lobster,VLO,92020,"Spiny lobsters, flesh, raw",19,38,1.1,3.13,45,3,
+octopus,OCT,93030,"Octopuses, etc., flesh, raw",13.8,33,2.3,2.84,47,26,0.15
+shrimp,CSH,92024,"Common shrimp, flesh, raw",18.5,,1.7,,41,2,0.37
+shrimp,ENS,92028,"Endeavour shrimp, flesh, raw",22.5,60,0.2,1.64,65,11,
+shrimp,GIT,92034,"Giant tiger prawn, flesh, raw (n.s.)",17.3,49,2.2,1.96,31,15,
+shrimp,GIT,92035,"Giant tiger prawn, farmed, flesh, raw",17.1,26,3.1,1.73,31,15,
+shrimp,MPM,92029,"Eastern school shrimp, flesh, raw",17.8,583,2.8,1.54,25,3,
+shrimp,MPN,92030,"Speckled shrimp, flesh, raw",19.8,133,1.8,1.25,42,11,
+shrimp,PAL,92004,"Palaemonid shrimps, flesh, raw",17.7,96,1.9,2.28,31,42,0.09
+shrimp,PAN,92025,"Pandalus shrimps, flesh, raw",17.5,21,1.1,1.53,72,,0.25
+shrimp,PBA,92033,"Banana prawn, flesh, raw",13.2,20,0.1,0.91,30,11,
+shrimp,PEZ,92027,"Penaeid shrimps, flesh, raw",19.3,59,1.4,1.43,42,11,
+shrimp,PNV,92037,"Whiteleg shrimp, flesh, raw",18.2,34,1,1.32,34,11,0.16
+shrimp,PRA,92026,"Northern prawn, flesh, raw",16.4,21,0.2,1.12,23,,0.15
+shrimp,PRB,92031,"Brown tiger prawn, flesh, raw",23.4,163,0.3,1.69,29,5,
+shrimp,SHS,92038,"Sergestid shrimps, flesh, raw",18.5,376,2.7,1.11,49,54,
+shrimp,TIP,92036,"Green tiger prawn, flesh, raw",20.8,60,1.5,1.43,42,11,
+shrimp,WKP,92032,"Western king prawn, flesh, raw",23.9,45,,1.49,44,11,
+squid,CTC,93035,"Common cuttlefish, flesh, raw",16,22,2.5,2.99,49,22,0.31
+squid,CTL,93034,"Cuttlefish/Bobtail squids, flesh, raw",16.4,35,2.1,2.05,49,22,
+squid,OMZ,93033,"Ommastrephidae squids, flesh, raw",16.4,37,3.3,2.81,51,0,
+squid,SQR,93028,"European squid, flesh, raw (n.s.)",16.1,13,0.3,1.19,53,13,
+squid,SQR,93029,"European squid, wild, flesh, raw (Mediterranean Sea)",16.7,13,0.3,1.19,26,13,0.81
+squid,SQZ,93027,"Inshore squids, flesh, raw",15.9,18,0.7,1.26,43,13,

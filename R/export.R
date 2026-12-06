@@ -500,7 +500,7 @@ export_fishers_stats <- function(package = "coasts") {
 #'
 #' @details
 #' The function performs the following operations:
-#' - Downloads nine summary datasets from cloud storage:
+#' - Downloads eleven summary datasets from cloud storage:
 #'   - Monthly summaries: Aggregated catch metrics by district and month
 #'   - All monthly summaries: as above but without the dashboard exclusions
 #'   - Taxa summaries: Species-specific metrics in long format
@@ -510,6 +510,8 @@ export_fishers_stats <- function(package = "coasts") {
 #'   - Taxa traits: FishBase traits per landed taxon
 #'   - Length summaries: recorded catch per length class
 #'   - Gear taxa summaries: recorded catch per gear and species
+#'   - Habitat summaries: CPUE and RPUE per habitat fished and gear
+#'   - Habitat taxa summaries: recorded catch per habitat fished and species
 #' - Downloads aggregated catch estimates from the modeling step
 #' - Creates geographic regional summaries from the unfiltered monthly data
 #'   (`all_monthly_summaries`), so the coasts portal keeps every survey form
@@ -524,13 +526,15 @@ export_fishers_stats <- function(package = "coasts") {
 #' - Uploads all datasets to specified MongoDB collections
 #' - Writes the district summaries with both methods' estimates and their
 #'   GAUL codes to the API bucket as `<country>/aggregated/district-months`,
-#'   served by peskas-api's `/data/district-months` ([api_district_months()])
+#'   served by peskas-api's `/data/district-months` ([api_district_months()]),
+#'   unless the country's config sets `api.own_district_months` because its
+#'   pipeline writes them (Timor-Leste)
 #'
 #' The function expects the summary files to be named with the pattern:
 #' `{file_prefix}_{table_name}.parquet` where table_name is one of:
 #' monthly_summaries, all_monthly_summaries, taxa_summaries, districts_summaries,
 #' gear_summaries, grid_summaries, taxa_traits, length_summaries,
-#' gear_taxa_summaries
+#' gear_taxa_summaries, habitat_summaries, habitat_taxa_summaries
 #'
 #' @param log_threshold The logging level threshold for the logger package (e.g., DEBUG, INFO)
 #'   See `logger::log_levels` for available options.
@@ -588,7 +592,9 @@ export_portal <- function(log_threshold = logger::DEBUG, package = "coasts") {
     "grid_summaries",
     "taxa_traits",
     "length_summaries",
-    "gear_taxa_summaries"
+    "gear_taxa_summaries",
+    "habitat_summaries",
+    "habitat_taxa_summaries"
   )
 
   for (name in table_names) {
@@ -728,11 +734,13 @@ export_portal <- function(log_threshold = logger::DEBUG, package = "coasts") {
     grid_summaries = data_summaries$grid_summaries,
     taxa_traits = data_summaries$taxa_traits,
     length_summaries = data_summaries$length_summaries,
-    gear_taxa_summaries = data_summaries$gear_taxa_summaries
+    gear_taxa_summaries = data_summaries$gear_taxa_summaries,
+    habitat_summaries = data_summaries$habitat_summaries,
+    habitat_taxa_summaries = data_summaries$habitat_taxa_summaries
   )
 
-  # Collection names. The tables added in 4.15.0 fall back to their own name,
-  # so a pipeline whose config predates them still publishes them.
+  # Collection names. The newer tables fall back to their own name, so a
+  # pipeline whose config predates them still publishes them.
   collections <- conf$storage$mongodb$databases$dashboard$collections
   collection_names <- list(
     monthly_summaries = collections$monthly_summaries,
@@ -742,7 +750,10 @@ export_portal <- function(log_threshold = logger::DEBUG, package = "coasts") {
     grid_summaries = collections$grid_summaries,
     taxa_traits = collections$taxa_traits %||% "taxa_traits",
     length_summaries = collections$length_summaries %||% "length_summaries",
-    gear_taxa_summaries = collections$gear_taxa_summaries %||% "gear_taxa_summaries"
+    gear_taxa_summaries = collections$gear_taxa_summaries %||% "gear_taxa_summaries",
+    habitat_summaries = collections$habitat_summaries %||% "habitat_summaries",
+    habitat_taxa_summaries = collections$habitat_taxa_summaries %||%
+      "habitat_taxa_summaries"
   )
 
   # Iterate over the dataframes and upload them
@@ -759,6 +770,12 @@ export_portal <- function(log_threshold = logger::DEBUG, package = "coasts") {
       )
     }
   )
+
+  # Skipped where the pipeline writes its own, so a failure there leaves the
+  # API's last good file rather than rows keyed by the dashboard's districts.
+  if (isTRUE(conf$api$own_district_months)) {
+    return(invisible(NULL))
+  }
 
   # The API's district-months, in the API bucket beside the country's trips
   # (`<country>/aggregated/` next to `<country>/validated/`). Written last, so
@@ -1636,7 +1653,8 @@ export_frame_data <- function(
 #'   each, so there regions are counted.
 #' * GPS trips: the country's `pds-trips` file for the country row; for a
 #'   district row, the trips [generate_fleet_analysis()] places in it
-#'   (`<country>-aggregated`).
+#'   (`<country>-aggregated`), none where a country's model replaces it
+#'   (Timor-Leste).
 #'
 #' Rows are matched on `key` (`kenya`, `kenya-103651`), so each run overwrites
 #' the previous numbers; a district that drops out keeps its last ones.
@@ -1830,7 +1848,7 @@ summarise_collection <- function(
   gps_stats <- function(x) {
     x |>
       dplyr::filter(.data$sample_total_trips > 0) |>
-      # Timor-Leste stores months as date-times.
+      # The fleet stores months as date-times.
       dplyr::mutate(date_month = as.Date(.data$date_month)) |>
       dplyr::summarise(
         gps_trips = sum(.data$sample_total_trips),
