@@ -13,7 +13,8 @@ Defaults to \link[logger:log_levels]{logger::DEBUG}.}
 \item{fao_areas}{Optional numeric vector of FAO major fishing area codes to
 restrict species to. If \code{NULL} (default) the value is resolved from the
 \code{metadata.fishbase.fao_areas} configuration key, falling back to
-\code{c(51, 57)} (Western and Eastern Indian Ocean). Timor-Leste is Area 71.
+\code{c(51, 57)} (Western and Eastern Indian Ocean). It sets the main table
+only; the \code{other_areas} tables keep their own areas.
 Pass \code{57} to reproduce pre-4.6.0 output — see \code{\link[=resolve_fao_areas]{resolve_fao_areas()}} for
 why 57 alone was never right for the Western Indian Ocean.}
 
@@ -60,6 +61,11 @@ it gives the mud crab 9 cm.
 \code{metadata.fishbase.taxa_enriched.file_prefix} configuration key.
 }
 
+Steps 3 to 7 then run again for each entry of
+\code{metadata.fishbase.taxa_enriched.other_areas}, a \code{fao_areas} and a
+\code{file_prefix} for a country that fishes beyond the default areas
+(Timor-Leste, 57 and 71), which reads that table instead.
+
 Both the assets snapshot it reads and the enriched table it writes resolve
 through \code{resolve_storage_opts(conf, "coasts")} — the shared hub bucket, which
 is where \code{\link[=ingest_pds_trips]{ingest_pds_trips()}} and the other readers of these objects look.
@@ -75,13 +81,10 @@ The nutrients are the seven \code{rfishbase::estimate()} models: calcium, iron,
 omega-3, protein, \strong{selenium}, vitamin A and zinc, per 100 g of raw
 portion, in the units FishBase and SeaLifeBase publish them — calcium, iron
 and zinc in mg, selenium and vitamin A in μg, omega-3 and protein in g. They
-are passed through unconverted, and no substitute is supplied for species
-the models cannot estimate — most invertebrates, which is where a country
-publishing nutrition figures will need a food-composition table of its own.
-Timor-Leste carries both of those steps locally for exactly that reason:
-unit normalisation and an FAO food-composition override for six
-invertebrate codes. Neither is upstreamed here, because both would silently
-change published figures for every country already reading this table.
+are passed through unconverted, and no substitute is supplied here for
+species the models cannot estimate. \code{\link[=summarize_data]{summarize_data()}}'s taxa traits fill
+those: invertebrates from FAO's food-composition table, other species from
+their family.
 }
 \examples{
 \dontrun{

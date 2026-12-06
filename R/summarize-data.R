@@ -25,13 +25,21 @@
 #'     trip by district (with its GAUL level 1 and 2 codes and names)
 #'   - Gear summaries: Performance metrics by gear type
 #'   - Grid summaries: Downloaded from cloud storage
-#'   - Taxa traits: one row per landed taxon with its FishBase traits (from
-#'     the `taxa_enriched` table [enrich_taxa()] writes to the hub bucket)
+#'   - Taxa traits: one row per landed taxon with its FishBase traits and
+#'     nutrients per 100 g (from the `taxa_enriched` table [enrich_taxa()]
+#'     writes to the hub bucket)
 #'   - Length summaries: recorded catch per length class, species, gear,
 #'     district and month. Where a country's API rows carry the mean length
 #'     of the fish measured (Kenya's KEFS), the classes hold those averages
 #'   - Gear taxa summaries: recorded catch and trips per gear, species,
 #'     district and month
+#'   - Habitat summaries: CPUE and RPUE per habitat fished (the form's
+#'     answer), gear, district and month
+#'   - Habitat taxa summaries: recorded catch and trips per habitat fished,
+#'     species, district and month
+#' - A country whose config sets `surveys.summaries.dashboard_districts` gets
+#'   its dashboard summaries per GAUL level 1 unit;
+#'   `all_monthly_summaries` and `<country>_fishery_metrics` keep GAUL level 2
 #' - Uploads all summaries to cloud storage as versioned parquet files
 #'
 #' The metrics calculated include:
@@ -46,7 +54,8 @@
 #'   to keep out of the **country dashboard** summaries (e.g. legacy sources or
 #'   forms that should not surface there). Rows matching these ids are dropped
 #'   from `monthly_summaries`, `taxa_summaries`, `districts_summaries`,
-#'   `gear_summaries`, `length_summaries` and `gear_taxa_summaries`. They are **kept** in `all_monthly_summaries` and in
+#'   `gear_summaries`, `length_summaries`, `gear_taxa_summaries` and the two
+#'   habitat tables. They are **kept** in `all_monthly_summaries` and in
 #'   `<country>_fishery_metrics`, which feed the multi-country coasts portal.
 #'   Defaults to `NULL`, in which case the list is
 #'   read from the package config at `surveys$summaries$exclude_dashboard_ids`
@@ -188,7 +197,8 @@ summarize_data <- function(
   # filtered frame behind the country dashboard summaries. With no exclusions
   # the two frames are identical.
   dash_data <- all_data |>
-    dplyr::filter(!.data$survey_id %in% exclude_dashboard_ids)
+    dplyr::filter(!.data$survey_id %in% exclude_dashboard_ids) |>
+    relabel_dashboard_districts(conf$surveys$summaries$dashboard_districts)
 
   f_metrics <- calculate_fishery_metrics(data = all_data)
 
@@ -365,8 +375,8 @@ summarize_data <- function(
     ) |>
     dplyr::summarise(
       n_submissions = dplyr::n(),
-      n_fishers = mean(.data$n_fishers),
-      trip_duration_hrs = mean(.data$trip_duration_hrs),
+      n_fishers = stat_or_na(.data$n_fishers, mean),
+      trip_duration_hrs = stat_or_na(.data$trip_duration_hrs, mean),
       mean_catch_kg = mean(.data$tot_catch_kg, na.rm = TRUE),
       mean_catch_price = mean(.data$tot_catch_price, na.rm = TRUE),
       mean_cpue = mean(.data$cpue, na.rm = TRUE),
@@ -420,20 +430,7 @@ summarize_data <- function(
 
   # Gear x taxon summaries: recorded catch and trips per gear, taxon, district
   # and month, for what each gear catches.
-  gear_taxa_summaries <-
-    taxa_df |>
-    dplyr::mutate(
-      date = lubridate::as_datetime(
-        lubridate::floor_date(.data$landing_date, "month")
-      )
-    ) |>
-    dplyr::group_by(.data$gaul_2_name, .data$date, .data$gear, .data$catch_taxon) |>
-    dplyr::summarise(
-      catch_kg = sum(.data$taxon_catch_kg, na.rm = TRUE),
-      n_trips = dplyr::n_distinct(.data$trip_id),
-      .groups = "drop"
-    ) |>
-    dplyr::filter(.data$catch_kg > 0)
+  gear_taxa_summaries <- summarise_taxa_catch(taxa_df, .data$gear)
 
   # Taxa traits: one row per taxon the country has landed, with the FishBase
   # traits coasts::enrich_taxa() gathers for the whole region. The default
@@ -457,30 +454,37 @@ summarize_data <- function(
   taxa_traits <- if (is.null(enriched)) {
     taxa_names
   } else {
-    dplyr::left_join(
-      taxa_names,
-      summarise_taxa_traits(enriched),
-      by = "alpha3_code"
-    )
+    summarise_taxa_traits(enriched, taxa_names)
   }
+
+  # Habitat summaries: CPUE/RPUE by where the trip fished (the form's answer),
+  # gear, district and month, in long format.
+  habitat_summaries <-
+    indicators_df |>
+    dplyr::filter(!is.na(.data$catch_habitat)) |>
+    summarise_indicators(habitat = .data$catch_habitat, .data$gear) |>
+    tidyr::pivot_longer(
+      -c("gaul_2_name", "date", "habitat", "gear"),
+      names_to = "indicator",
+      values_to = "value"
+    )
+
+  # Habitat x taxon summaries: recorded catch and trips per habitat, taxon,
+  # district and month, for what each habitat yields and its nutrients.
+  habitat_taxa_summaries <-
+    taxa_df |>
+    dplyr::filter(!is.na(.data$catch_habitat)) |>
+    summarise_taxa_catch(habitat = .data$catch_habitat)
 
   # Gear summaries: CPUE/RPUE by gear type x district x month, in long format.
   gear_summaries <-
     indicators_df |>
-    dplyr::mutate(date = lubridate::floor_date(.data$landing_date, "month")) |>
-    dplyr::group_by(.data$gaul_2_name, .data$date, .data$gear) |>
-    dplyr::summarise(
-      n_submissions = dplyr::n(),
-      cpue = mean(.data$cpue, na.rm = TRUE),
-      rpue = mean(.data$rpue, na.rm = TRUE),
-      .groups = "drop"
-    ) |>
+    summarise_indicators(.data$gear) |>
     tidyr::complete(
       .data$gaul_2_name,
       date = seq(min(.data$date), max(.data$date), by = "month"),
       .data$gear
     ) |>
-    dplyr::mutate(date = lubridate::as_datetime(.data$date)) |>
     tidyr::pivot_longer(
       -c("gaul_2_name", "date", "gear"),
       names_to = "indicator",
@@ -508,7 +512,9 @@ summarize_data <- function(
     grid_summaries = grid_summaries,
     taxa_traits = taxa_traits,
     length_summaries = length_summaries,
-    gear_taxa_summaries = gear_taxa_summaries
+    gear_taxa_summaries = gear_taxa_summaries,
+    habitat_summaries = habitat_summaries,
+    habitat_taxa_summaries = habitat_taxa_summaries
   )
 
   # Write each data frame to its own parquet file with versioning and upload
@@ -726,6 +732,72 @@ stat_or_na <- function(x, f) {
   if (all(is.na(x))) NA_real_ else f(x, na.rm = TRUE)
 }
 
+#' Submissions, mean CPUE and mean RPUE per district, month and the groups in
+#' `...`, from one row per trip
+#' @noRd
+summarise_indicators <- function(indicators_df, ...) {
+  indicators_df |>
+    dplyr::mutate(
+      date = lubridate::as_datetime(
+        lubridate::floor_date(.data$landing_date, "month")
+      )
+    ) |>
+    dplyr::group_by(.data$gaul_2_name, .data$date, ...) |>
+    dplyr::summarise(
+      n_submissions = dplyr::n(),
+      cpue = stat_or_na(.data$cpue, mean),
+      rpue = stat_or_na(.data$rpue, mean),
+      .groups = "drop"
+    )
+}
+
+#' Recorded catch and trips per district, month, the groups in `...` and
+#' taxon, from one row per trip and taxon
+#' @noRd
+summarise_taxa_catch <- function(taxa_df, ...) {
+  taxa_df |>
+    dplyr::mutate(
+      date = lubridate::as_datetime(
+        lubridate::floor_date(.data$landing_date, "month")
+      )
+    ) |>
+    dplyr::group_by(.data$gaul_2_name, .data$date, ..., .data$catch_taxon) |>
+    dplyr::summarise(
+      catch_kg = sum(.data$taxon_catch_kg, na.rm = TRUE),
+      n_trips = dplyr::n_distinct(.data$trip_id),
+      .groups = "drop"
+    ) |>
+    dplyr::filter(.data$catch_kg > 0)
+}
+
+#' Landings relabelled to the districts a country's dashboard shows
+#'
+#' A dashboard's districts are GAUL level 2 units, unless the country's config
+#' sets `surveys.summaries.dashboard_districts`: then they are GAUL level 1
+#' units, except the level 2 units in `keep_gaul_2`. Timor-Leste models its
+#' catch per municipality, so its dashboard shows municipalities, and Atauro on
+#' its own.
+#'
+#' @param data Landings with GAUL level 1 and 2 codes and names.
+#' @param districts The `dashboard_districts` config, or NULL.
+#' @return `data`, its `gaul_2_*` columns naming the dashboard's districts.
+#' @noRd
+relabel_dashboard_districts <- function(data, districts) {
+  if (is.null(districts)) {
+    return(data)
+  }
+  keep_level_2 <- data$gaul_2_name %in% unlist(districts$keep_gaul_2)
+  dplyr::mutate(
+    data,
+    gaul_2_code = dplyr::if_else(
+      keep_level_2, .data$gaul_2_code, .data$gaul_1_code
+    ),
+    gaul_2_name = dplyr::if_else(
+      keep_level_2, .data$gaul_2_name, .data$gaul_1_name
+    )
+  )
+}
+
 #' Mean length weighted by catch weight
 #'
 #' Rows are length classes (or measured fish), so an unweighted mean would give
@@ -764,6 +836,56 @@ length_class <- function(length_cm) {
   )
 }
 
+#' FishBase's nutrient columns and their names in the taxa traits, per 100 g
+#' of raw flesh
+#' @noRd
+nutrient_columns <- c(
+  calcium = "calcium_mg",
+  iron = "iron_mg",
+  omega3 = "omega3_g",
+  protein = "protein_g",
+  selenium = "selenium_ug",
+  vitamin_a = "vitamin_a_ug",
+  zinc = "zinc_mg"
+)
+
+#' The FAO food-composition group of an invertebrate species, NA for the rest
+#' @noRd
+invertebrate_group <- function(class, family) {
+  dplyr::case_when(
+    family == "Octopodidae" ~ "octopus",
+    class == "Cephalopoda" ~ "squid",
+    family %in% c("Palinuridae", "Scyllaridae", "Nephropidae") ~ "lobster",
+    family == "Portunidae" ~ "crab",
+    family %in% c("Penaeidae", "Palaemonidae", "Sergestidae") ~ "shrimp",
+    class == "Bivalvia" ~ "clam"
+  )
+}
+
+#' The group of the codes ASFIS names "nei" above family level, which no
+#' species gives a group
+#' @noRd
+invertebrate_code_groups <- c(CRA = "crab", LOX = "lobster")
+
+#' Nutrients of the invertebrate groups, from the FAO food-composition table
+#'
+#' SeaLifeBase gives every crab, shrimp and lobster one value and every
+#' cephalopod another, with calcium four times what was measured in octopus.
+#' These are the medians of the raw-flesh entries of the FAO/INFOODS fish and
+#' shellfish table (uFiSh).
+#' @noRd
+invertebrate_nutrients <- function() {
+  system.file("extdata", "fao-invertebrate-nutrients.csv", package = "coasts") |>
+    readr::read_csv(show_col_types = FALSE) |>
+    dplyr::summarise(
+      dplyr::across(
+        dplyr::all_of(unname(nutrient_columns)),
+        ~ stats::median(.x, na.rm = TRUE)
+      ),
+      .by = "group"
+    )
+}
+
 #' Summarise FishBase traits per taxon code
 #'
 #' `taxa_enriched` holds one row per species a taxon code expands to, so a
@@ -771,15 +893,23 @@ length_class <- function(length_cm) {
 #' the median and range of vulnerability, counts the threatened (IUCN VU, EN,
 #' CR) and CITES-listed species, and reports species-level facts (IUCN
 #' category, lengths at maturity and optimum) only when the code resolves to
-#' one species.
+#' one species. Nutrients are the species' median; a code whose species
+#' FishBase cannot model takes its family's median, octopus, squid, crabs,
+#' shrimps, lobsters and clams take the FAO food-composition values
+#' ([invertebrate_nutrients()]), and unidentified fish (MZZ) the median of the
+#' country's bony fish.
 #'
 #' @param enriched The `taxa_enriched` table written by [enrich_taxa()].
-#' @return One row per `alpha3_code`.
+#' @param taxa_names The taxa the country landed: `alpha3_code` and its names.
+#' @return `taxa_names` with each code's traits.
 #' @noRd
-summarise_taxa_traits <- function(enriched) {
+summarise_taxa_traits <- function(enriched, taxa_names) {
   # Tables written before coasts 4.15.0 lack these columns.
   # ponytail: drop once every hub bucket has a 4.15.0 taxa_enriched.
-  for (col in c("class", "iucn_code", "cites_code", "length_maturity_tl", "length_optimum_tl")) {
+  for (col in c(
+    "class", "family", "iucn_code", "cites_code", "length_maturity_tl",
+    "length_optimum_tl", names(nutrient_columns)
+  )) {
     if (!col %in% names(enriched)) enriched[[col]] <- NA
   }
   mode_of <- function(x) {
@@ -788,12 +918,24 @@ summarise_taxa_traits <- function(enriched) {
   }
   one_species <- function(x) if (length(x) == 1) x else x[NA_integer_]
 
-  enriched |>
+  species <- enriched |>
     dplyr::distinct(
       .data$alpha3_code,
       .data$species_found,
       .keep_all = TRUE
     ) |>
+    dplyr::rename(dplyr::all_of(
+      stats::setNames(names(nutrient_columns), nutrient_columns)
+    ))
+  nutrients <- unname(nutrient_columns)
+  by_family <- species |>
+    dplyr::filter(!is.na(.data$family)) |>
+    dplyr::summarise(
+      dplyr::across(dplyr::all_of(nutrients), ~ stat_or_na(.x, stats::median)),
+      .by = "family"
+    )
+
+  traits <- species |>
     dplyr::group_by(.data$alpha3_code) |>
     dplyr::summarise(
       n_species = dplyr::n(),
@@ -816,6 +958,33 @@ summarise_taxa_traits <- function(enriched) {
         NA_real_
       )),
       class = mode_of(.data$class),
+      family = mode_of(.data$family),
+      group = mode_of(invertebrate_group(.data$class, .data$family)),
+      dplyr::across(dplyr::all_of(nutrients), ~ stat_or_na(.x, stats::median)),
       .groups = "drop"
     )
+
+  traits <- dplyr::left_join(taxa_names, traits, by = "alpha3_code") |>
+    dplyr::mutate(
+      group = dplyr::coalesce(
+        unname(invertebrate_code_groups[.data$alpha3_code]),
+        .data$group
+      )
+    ) |>
+    dplyr::rows_patch(by_family, by = "family", unmatched = "ignore") |>
+    dplyr::rows_update(
+      invertebrate_nutrients(),
+      by = "group",
+      unmatched = "ignore"
+    )
+  # MZZ ("marine fishes nei") matches no FishBase species, so the country's
+  # bony fish stand in.
+  unidentified <- traits$alpha3_code %in% "MZZ"
+  fish <- traits$class %in% "Teleostei"
+  traits[unidentified, nutrients] <- lapply(
+    traits[fish, nutrients],
+    stat_or_na,
+    stats::median
+  )
+  dplyr::select(traits, -c("family", "group"))
 }

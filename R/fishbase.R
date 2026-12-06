@@ -16,13 +16,25 @@
 #'
 #' @keywords internal
 get_combined_tbl <- function(tbl_name, version = "latest") {
-  dplyr::bind_rows(
+  key <- paste(tbl_name, version)
+  if (!is.null(fb_cache[[key]])) {
+    return(fb_cache[[key]])
+  }
+  tbl <- dplyr::bind_rows(
     rfishbase::fb_tbl(tbl_name, server = "fishbase", version = version) |>
       dplyr::mutate(server = "fishbase"),
     rfishbase::fb_tbl(tbl_name, server = "sealifebase", version = version) |>
       dplyr::mutate(server = "sealifebase")
   )
+  if (isTRUE(fb_cache$active)) {
+    fb_cache[[key]] <- tbl
+  }
+  tbl
 }
+
+# Tables read during one enrich_taxa() run: rfishbase downloads the whole
+# table on every call.
+fb_cache <- new.env(parent = emptyenv())
 
 #' Resolve the FishBase / SeaLifeBase Data Release
 #'
@@ -1066,7 +1078,8 @@ get_taxa_morphometrics <- function(
 #' @param fao_areas Optional numeric vector of FAO major fishing area codes to
 #'   restrict species to. If `NULL` (default) the value is resolved from the
 #'   `metadata.fishbase.fao_areas` configuration key, falling back to
-#'   `c(51, 57)` (Western and Eastern Indian Ocean). Timor-Leste is Area 71.
+#'   `c(51, 57)` (Western and Eastern Indian Ocean). It sets the main table
+#'   only; the `other_areas` tables keep their own areas.
 #'   Pass `57` to reproduce pre-4.6.0 output — see [resolve_fao_areas()] for
 #'   why 57 alone was never right for the Western Indian Ocean.
 #' @param version FishBase / SeaLifeBase release to read. If `NULL` (default)
@@ -1100,6 +1113,11 @@ get_taxa_morphometrics <- function(
 #' 7. Uploads the result via [upload_parquet_to_cloud()] using the
 #'    `metadata.fishbase.taxa_enriched.file_prefix` configuration key.
 #'
+#' Steps 3 to 7 then run again for each entry of
+#' `metadata.fishbase.taxa_enriched.other_areas`, a `fao_areas` and a
+#' `file_prefix` for a country that fishes beyond the default areas
+#' (Timor-Leste, 57 and 71), which reads that table instead.
+#'
 #' Both the assets snapshot it reads and the enriched table it writes resolve
 #' through `resolve_storage_opts(conf, "coasts")` — the shared hub bucket, which
 #' is where [ingest_pds_trips()] and the other readers of these objects look.
@@ -1115,13 +1133,10 @@ get_taxa_morphometrics <- function(
 #' omega-3, protein, **selenium**, vitamin A and zinc, per 100 g of raw
 #' portion, in the units FishBase and SeaLifeBase publish them — calcium, iron
 #' and zinc in mg, selenium and vitamin A in μg, omega-3 and protein in g. They
-#' are passed through unconverted, and no substitute is supplied for species
-#' the models cannot estimate — most invertebrates, which is where a country
-#' publishing nutrition figures will need a food-composition table of its own.
-#' Timor-Leste carries both of those steps locally for exactly that reason:
-#' unit normalisation and an FAO food-composition override for six
-#' invertebrate codes. Neither is upstreamed here, because both would silently
-#' change published figures for every country already reading this table.
+#' are passed through unconverted, and no substitute is supplied here for
+#' species the models cannot estimate. [summarize_data()]'s taxa traits fill
+#' those: invertebrates from FAO's food-composition table, other species from
+#' their family.
 #'
 #' @seealso [get_taxa_morphometrics()], [resolve_fao_areas()],
 #'   [resolve_storage_opts()]
@@ -1148,9 +1163,15 @@ enrich_taxa <- function(
   logger::log_threshold(log_threshold)
   conf <- read_config()
 
-  fao_areas <- resolve_fao_areas(conf, fao_areas)
   version <- resolve_db_version(conf, version)
   coasts_opts <- resolve_storage_opts(conf, "coasts")
+  enriched <- conf$metadata$fishbase$taxa_enriched
+  tables <- c(
+    list(list(fao_areas = fao_areas, file_prefix = enriched$file_prefix)),
+    enriched$other_areas
+  )
+  fb_cache$active <- TRUE
+  on.exit(rm(list = ls(fb_cache), envir = fb_cache), add = TRUE)
 
   # ── 1. Load taxa from cloud ───────────────────────────────────────────────────
   logger::log_info("Downloading taxa metadata from cloud storage")
@@ -1178,12 +1199,42 @@ enrich_taxa <- function(
   expanded_assets <- taxa |>
     expand_taxonomic_info(version = version)
 
+  # ── 3-6. One table per set of FAO areas ─────────────────────────────────────
+  for (table in tables) {
+    areas <- resolve_fao_areas(conf, table$fao_areas)
+    all_dat <- enrich_species(expanded_assets, areas, version)
+    logger::log_info(
+      "Uploading enriched taxa data for FAO area(s) \\
+       {paste(areas, collapse = ', ')} ({nrow(all_dat)} rows, \\
+       {dplyr::n_distinct(all_dat$species_found)} species, \\
+       FishBase / SeaLifeBase {version}) to cloud storage"
+    )
+    upload_parquet_to_cloud(
+      data = all_dat,
+      prefix = table$file_prefix,
+      provider = conf$storage$google$key,
+      options = coasts_opts
+    )
+  }
+
+  invisible(NULL)
+}
+
+#' The enriched species table for one set of FAO areas (steps 3-5 of
+#' [enrich_taxa()])
+#'
+#' @param expanded The taxa expanded by [expand_taxonomic_info()].
+#' @param fao_areas FAO major fishing areas to keep species of.
+#' @param version FishBase / SeaLifeBase release.
+#' @return One row per taxon code and species, as [enrich_taxa()] uploads it.
+#' @noRd
+enrich_species <- function(expanded, fao_areas, version) {
   # ── 3. Restrict to the configured FAO major fishing area(s) ──────────────────
   logger::log_info(
     "Filtering to FAO area(s) {paste(fao_areas, collapse = ', ')}"
   )
   expanded_assets_filtered <- filter_by_fao_area(
-    expanded_assets,
+    expanded,
     fao_areas,
     version = version
   )
@@ -1290,7 +1341,7 @@ enrich_taxa <- function(
 
   # ── 5. Join and deduplicate ───────────────────────────────────────────────────
   logger::log_info("Joining and deduplicating biological data")
-  all_dat <- list(
+  list(
     expanded_assets_filtered,
     species_tab,
     trophic_tab,
@@ -1319,21 +1370,6 @@ enrich_taxa <- function(
     ) |>
     dplyr::rename(vulnerability_fishing = "Vulnerability") |>
     janitor::clean_names()
-
-  # ── 6. Upload to cloud ────────────────────────────────────────────────────────
-  logger::log_info(
-    "Uploading enriched taxa data ({nrow(all_dat)} rows, \\
-     {dplyr::n_distinct(all_dat$species_found)} species, \\
-     FishBase / SeaLifeBase {version}) to cloud storage"
-  )
-  upload_parquet_to_cloud(
-    data = all_dat,
-    prefix = conf$metadata$fishbase$taxa_enriched$file_prefix,
-    provider = conf$storage$google$key,
-    options = coasts_opts
-  )
-
-  invisible(NULL)
 }
 
 #' Length limits per taxon for validation

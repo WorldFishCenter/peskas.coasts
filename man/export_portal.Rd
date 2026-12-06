@@ -25,7 +25,7 @@ in data portals. The function also generates geographic regional summaries.
 \details{
 The function performs the following operations:
 \itemize{
-\item Downloads nine summary datasets from cloud storage:
+\item Downloads eleven summary datasets from cloud storage:
 \itemize{
 \item Monthly summaries: Aggregated catch metrics by district and month
 \item All monthly summaries: as above but without the dashboard exclusions
@@ -36,6 +36,8 @@ The function performs the following operations:
 \item Taxa traits: FishBase traits per landed taxon
 \item Length summaries: recorded catch per length class
 \item Gear taxa summaries: recorded catch per gear and species
+\item Habitat summaries: CPUE and RPUE per habitat fished and gear
+\item Habitat taxa summaries: recorded catch per habitat fished and species
 }
 \item Downloads aggregated catch estimates from the modeling step
 \item Creates geographic regional summaries from the unfiltered monthly data
@@ -51,14 +53,16 @@ metric \code{estimated_catch_tn_fao}, for a country that has it
 \item Uploads all datasets to specified MongoDB collections
 \item Writes the district summaries with both methods' estimates and their
 GAUL codes to the API bucket as \verb{<country>/aggregated/district-months},
-served by peskas-api's \verb{/data/district-months} (\code{\link[=api_district_months]{api_district_months()}})
+served by peskas-api's \verb{/data/district-months} (\code{\link[=api_district_months]{api_district_months()}}),
+unless the country's config sets \code{api.own_district_months} because its
+pipeline writes them (Timor-Leste)
 }
 
 The function expects the summary files to be named with the pattern:
 \verb{\{file_prefix\}_\{table_name\}.parquet} where table_name is one of:
 monthly_summaries, all_monthly_summaries, taxa_summaries, districts_summaries,
 gear_summaries, grid_summaries, taxa_traits, length_summaries,
-gear_taxa_summaries
+gear_taxa_summaries, habitat_summaries, habitat_taxa_summaries
 }
 \examples{
 \dontrun{

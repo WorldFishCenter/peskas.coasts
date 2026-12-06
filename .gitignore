@@ -22,6 +22,7 @@ auth/*
 *.rds
 *.xlsx
 *.csv
+!inst/extdata/*.csv
 *.tsv
 *.patch
 *.parquet

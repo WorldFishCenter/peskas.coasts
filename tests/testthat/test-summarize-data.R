@@ -19,6 +19,7 @@ fake_validated <- function() {
       trip_id = paste(.data$survey_id, .data$gaul_2_name, .data$month),
       landing_date = lubridate::ymd(paste0("2024-0", .data$month, "-15")),
       gear = "gillnet",
+      catch_habitat = "Reef",
       trip_duration_hrs = 5,
       n_fishers = 2,
       n_catch = 1L,
@@ -58,11 +59,19 @@ fake_enriched <- function() {
     diet_troph = NA_real_,
     demers_pelag = "pelagic-oceanic",
     class = "Teleostei",
+    family = "Scombridae",
+    protein = c(20, 24),
+    calcium = c(10, 20),
     iucn_code = c("LC", "VU"),
     cites_code = NA_character_,
     length_maturity_tl = c(100, 110),
     length_optimum_tl = c(120, 130)
   )
+}
+
+# The traits of every code in `enriched`.
+traits_of <- function(enriched) {
+  summarise_taxa_traits(enriched, dplyr::distinct(enriched, .data$alpha3_code))
 }
 
 # Runs summarize_data() with the cloud boundary mocked out, and returns every
@@ -211,6 +220,8 @@ fake_length_classes <- function() {
     trip_id = c("a", "a", "b", "b"),
     landing_date = lubridate::ymd("2024-01-15"),
     gear = "gillnet",
+    # Trip b's enumerator left the habitat question unanswered.
+    catch_habitat = c("Reef", "Reef", NA, NA),
     trip_duration_hrs = 5,
     n_fishers = 2,
     n_catch = 2L,
@@ -281,17 +292,17 @@ test_that("taxa traits summarise a code's species and name every landed taxon", 
 })
 
 test_that("a one-species code carries its IUCN category and lengths", {
-  traits <- summarise_taxa_traits(dplyr::filter(fake_enriched(), .data$species_found == "Thunnus obesus"))
+  traits <- traits_of(dplyr::filter(fake_enriched(), .data$species_found == "Thunnus obesus"))
   expect_equal(traits$iucn_code, "VU")
   expect_equal(c(traits$length_maturity_cm, traits$length_optimum_cm), c(110, 130))
 
   # An optimum below maturity, or with no maturity to check it against, is dropped.
   below <- dplyr::filter(fake_enriched(), .data$species_found == "Thunnus obesus") |>
     dplyr::mutate(length_optimum_tl = 90)
-  expect_true(is.na(summarise_taxa_traits(below)$length_optimum_cm))
+  expect_true(is.na(traits_of(below)$length_optimum_cm))
   unchecked <- dplyr::filter(fake_enriched(), .data$species_found == "Thunnus obesus") |>
     dplyr::mutate(length_maturity_tl = NA_real_)
-  expect_true(is.na(summarise_taxa_traits(unchecked)$length_optimum_cm))
+  expect_true(is.na(traits_of(unchecked)$length_optimum_cm))
 })
 
 test_that("gear taxa summaries add up each gear's catch and trips per taxon", {
@@ -314,7 +325,106 @@ test_that("a taxa_enriched table from before 4.15.0 still summarises", {
     fake_enriched(),
     -"class", -"iucn_code", -"cites_code", -"length_maturity_tl", -"length_optimum_tl"
   )
-  traits <- summarise_taxa_traits(old)
+  traits <- traits_of(old)
   expect_equal(traits$vulnerability, 50)
   expect_equal(traits$n_threatened, 0)
+})
+
+test_that("habitat summaries leave out trips with no habitat", {
+  out <- run_summarize(NULL, validated = fake_length_classes())
+
+  h <- tidyr::pivot_wider(
+    out$habitat_summaries,
+    names_from = "indicator",
+    values_from = "value"
+  )
+  expect_equal(h$habitat, "Reef")
+  expect_equal(h$n_submissions, 1)
+  # Trip a: 6 kg and 600 by 2 fishers in 5 hours.
+  expect_equal(c(h$cpue, h$rpue), c(0.6, 60))
+
+  ht <- out$habitat_taxa_summaries
+  expect_equal(ht$catch_taxon, "Thunnus albacares")
+  expect_equal(c(ht$catch_kg, ht$n_trips), c(6, 1))
+})
+
+test_that("nutrients come from the species, else the family, and FAO for octopus", {
+  enriched <- data.frame(
+    alpha3_code = c("TUN", "TUN", "AUD", "ARX", "OCT"),
+    species_found = c(
+      "Thunnus albacares", "Thunnus obesus", "Plicofollis dussumieri",
+      "Arius arius", "Octopus vulgaris"
+    ),
+    class = c(rep("Teleostei", 4), "Cephalopoda"),
+    family = c("Scombridae", "Scombridae", "Ariidae", "Ariidae", "Octopodidae"),
+    vulnerability_fishing = NA_real_,
+    food_troph = NA_real_,
+    diet_troph = NA_real_,
+    protein = c(20, 24, NA, 18, 15.5),
+    # SeaLifeBase's value for every cephalopod.
+    calcium = c(10, 20, NA, 40, 126)
+  )
+  traits <- traits_of(enriched) |> dplyr::arrange(.data$alpha3_code)
+
+  expect_equal(traits$alpha3_code, c("ARX", "AUD", "OCT", "TUN"))
+  expect_equal(traits$protein_g, c(18, 18, 13.8, 22))
+  expect_equal(traits$calcium_mg, c(40, 40, 33, 15))
+  expect_false(any(c("family", "group", "protein") %in% names(traits)))
+})
+
+test_that("fish not identified to species take the median of the country's fish", {
+  unidentified <- fake_length_classes() |>
+    dplyr::mutate(
+      catch_taxon = dplyr::if_else(.data$catch_taxon == "SKJ", "MZZ", .data$catch_taxon),
+      scientific_name = dplyr::if_else(
+        .data$catch_taxon == "MZZ",
+        "Actinopterygii",
+        .data$scientific_name
+      )
+    )
+  traits <- run_summarize(NULL, validated = unidentified)$taxa_traits
+
+  mzz <- dplyr::filter(traits, .data$alpha3_code == "MZZ")
+  expect_equal(c(mzz$protein_g, mzz$calcium_mg), c(22, 15))
+})
+
+test_that("crabs and lobsters nei take the FAO values of their group", {
+  nei <- fake_length_classes() |>
+    dplyr::mutate(
+      catch_taxon = dplyr::if_else(.data$catch_taxon == "SKJ", "CRA", .data$catch_taxon),
+      scientific_name = dplyr::if_else(
+        .data$catch_taxon == "CRA",
+        "Brachyura",
+        .data$scientific_name
+      )
+    )
+  traits <- run_summarize(NULL, validated = nei)$taxa_traits
+
+  cra <- dplyr::filter(traits, .data$alpha3_code == "CRA")
+  # Median of the eight crab entries of the FAO table.
+  expect_equal(cra$protein_g, 17.4)
+})
+
+test_that("a country can show GAUL level 1 units on its dashboard", {
+  conf <- fake_conf()
+  conf$surveys$summaries$dashboard_districts <- list(keep_gaul_2 = list("Kwale"))
+  out <- run_summarize(NULL, conf = conf)
+
+  expect_setequal(out$monthly_summaries$gaul_2_name, c("Coast", "Kwale"))
+  expect_setequal(out$habitat_summaries$gaul_2_name, c("Coast", "Kwale"))
+  coast <- dplyr::filter(out$districts_summaries, .data$gaul_2_name == "Coast")
+  expect_equal(unique(coast$gaul_2_code), "51318")
+  # The coasts portal maps GAUL level 2, whatever the dashboard shows.
+  expect_setequal(out$all_monthly_summaries$gaul_2_name, c("Kilifi", "Kwale"))
+})
+
+test_that("a trip with no fishers or duration recorded leaves the district's averages", {
+  blank <- dplyr::mutate(
+    fake_validated(),
+    n_fishers = dplyr::if_else(.data$survey_id == "drop", NA_real_, .data$n_fishers),
+    trip_duration_hrs = dplyr::if_else(.data$survey_id == "drop", NA_real_, 5)
+  )
+  d <- run_summarize(NULL, validated = blank)$districts_summaries
+  expect_equal(unique(d$n_fishers), 2)
+  expect_equal(unique(d$trip_duration_hrs), 5)
 })
