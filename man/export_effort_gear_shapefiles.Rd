@@ -6,6 +6,7 @@
 \usage{
 export_effort_gear_shapefiles(
   h3_res = 9L,
+  min_trips = 3L,
   countries = NULL,
   log_threshold = logger::DEBUG,
   package = "coasts"
@@ -14,6 +15,10 @@ export_effort_gear_shapefiles(
 \arguments{
 \item{h3_res}{Integer. H3 resolution of the effort grid to export.
 Default \code{9L}.}
+
+\item{min_trips}{Integer. Minimum trips per cell and gear for a row to be
+exported, so that no single boat can be singled out. Default \code{3L}, the
+threshold of the fishing grounds.}
 
 \item{countries}{Optional character vector of country names to export. When
 \code{NULL} (default) every country present in the grid is exported, except the
@@ -25,15 +30,15 @@ Default \code{9L}.}
 to \code{"coasts"}.}
 }
 \value{
-Invisibly, a character vector of the uploaded \code{.zip} object names
+Invisibly, a character vector of the versioned \code{.zip} object names
 (or \code{NULL} if the grid was unavailable or lacked the gear/country columns).
 }
 \description{
 Builds, for each country, an all-time H3 fishing-effort layer broken down by
-gear class and uploads it to cloud storage as a zipped ESRI Shapefile bundle
-(the shapefile set plus a plain-text data dictionary). Intended for partners
-who consume GIS files rather than the web JSON exports from
-\code{\link[=export_pds_spatial]{export_pds_spatial()}}.
+gear class, plus the country's fishing grounds, and uploads them to cloud
+storage as a zipped ESRI Shapefile bundle (the shapefile sets plus a
+plain-text data dictionary). Intended for partners who consume GIS files
+rather than the web JSON exports from \code{\link[=export_pds_spatial]{export_pds_spatial()}}.
 }
 \details{
 Reads the gear/country-partitioned H3 effort grid
@@ -43,11 +48,15 @@ For each country it:
 \item Collapses the per-year rows to one row per \verb{(h3_index, gear)}, summing
 \code{fishing_hours} and \code{unique_trips} and taking the \strong{union} of
 \code{active_dates} for an exact active-day count (so \code{hrs_day} is correct
-across years).
+across years), and drops rows with fewer than \code{min_trips} trips.
 \item Attaches H3 hexagon polygons via \code{\link[=create_spatial_grid]{create_spatial_grid()}}.
 \item Renames columns to <=10-character names (the ESRI Shapefile DBF limit).
-\item Writes the shapefile set and a \code{README.txt} data dictionary, zips them,
-and uploads a versioned \code{.zip} to the coasts bucket.
+\item Adds the country's grounds from the latest \code{pds-fishing-grounds} GeoJSON
+written by \code{\link[=export_pds_spatial]{export_pds_spatial()}}, when there is one.
+\item Writes the shapefile sets and a \code{README.txt} data dictionary, zips them,
+uploads a versioned \code{.zip} to the coasts bucket, and the same zip to the
+public bucket (\code{storage.google.options_public}) as
+\verb{pds-spatial/\{country\}_pds_spatial.zip}, a link that never changes.
 }
 
 Shapefile fields: \code{h3_id}, \code{gear_class}, \code{fish_hrs} (total fishing hours),

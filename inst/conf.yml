@@ -127,6 +127,11 @@ default:
         project: peskas
         bucket: peskas-coasts-dev
         service_account_key: !expr Sys.getenv('GCP_SA_KEY')
+      # Readable by anyone in production: partner downloads at a fixed link.
+      options_public:
+        project: peskas
+        bucket: peskas-public
+        service_account_key: !expr Sys.getenv('GCP_SA_KEY')
       buckets:
         kenya: kenya-dev
         mozambique: mozambique-dev
@@ -239,6 +244,8 @@ production:
     google:
       options:
         bucket: peskas-coasts
+      options_public:
+        bucket: peskas-public-prod
       buckets:
         kenya: kenya-prod
         mozambique: mozambique-prod

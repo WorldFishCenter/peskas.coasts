@@ -1,3 +1,10 @@
+# coasts 4.31.0
+
+## GPS fishing maps for partners at a fixed link
+
+* **NEW** Each country's GPS fishing effort by gear and its fishing grounds can be downloaded as GIS files (shapefiles) from a public link that never changes and is refreshed every night.
+* **CHANGED** The effort-by-gear files leave out places fished on fewer than 3 trips, so that no single boat can be singled out.
+
 # coasts 4.30.0
 
 ## Nutrients and fishing habitats for every country

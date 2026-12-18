@@ -1330,10 +1330,10 @@ add_cell_effort_metrics <- function(df, study_start, study_end) {
 #'
 #' @description
 #' Builds, for each country, an all-time H3 fishing-effort layer broken down by
-#' gear class and uploads it to cloud storage as a zipped ESRI Shapefile bundle
-#' (the shapefile set plus a plain-text data dictionary). Intended for partners
-#' who consume GIS files rather than the web JSON exports from
-#' [export_pds_spatial()].
+#' gear class, plus the country's fishing grounds, and uploads them to cloud
+#' storage as a zipped ESRI Shapefile bundle (the shapefile sets plus a
+#' plain-text data dictionary). Intended for partners who consume GIS files
+#' rather than the web JSON exports from [export_pds_spatial()].
 #'
 #' @details
 #' Reads the gear/country-partitioned H3 effort grid
@@ -1342,11 +1342,15 @@ add_cell_effort_metrics <- function(df, study_start, study_end) {
 #' 1. Collapses the per-year rows to one row per `(h3_index, gear)`, summing
 #'    `fishing_hours` and `unique_trips` and taking the **union** of
 #'    `active_dates` for an exact active-day count (so `hrs_day` is correct
-#'    across years).
+#'    across years), and drops rows with fewer than `min_trips` trips.
 #' 2. Attaches H3 hexagon polygons via [create_spatial_grid()].
 #' 3. Renames columns to <=10-character names (the ESRI Shapefile DBF limit).
-#' 4. Writes the shapefile set and a `README.txt` data dictionary, zips them,
-#'    and uploads a versioned `.zip` to the coasts bucket.
+#' 4. Adds the country's grounds from the latest `pds-fishing-grounds` GeoJSON
+#'    written by [export_pds_spatial()], when there is one.
+#' 5. Writes the shapefile sets and a `README.txt` data dictionary, zips them,
+#'    uploads a versioned `.zip` to the coasts bucket, and the same zip to the
+#'    public bucket (`storage.google.options_public`) as
+#'    `pds-spatial/{country}_pds_spatial.zip`, a link that never changes.
 #'
 #' Shapefile fields: `h3_id`, `gear_class`, `fish_hrs` (total fishing hours),
 #' `trips` (unique trips), `n_days` (active days), `hrs_day` (fishing hours per
@@ -1354,6 +1358,9 @@ add_cell_effort_metrics <- function(df, study_start, study_end) {
 #'
 #' @param h3_res Integer. H3 resolution of the effort grid to export.
 #'   Default `9L`.
+#' @param min_trips Integer. Minimum trips per cell and gear for a row to be
+#'   exported, so that no single boat can be singled out. Default `3L`, the
+#'   threshold of the fishing grounds.
 #' @param countries Optional character vector of country names to export. When
 #'   `NULL` (default) every country present in the grid is exported, except the
 #'   `"unknown"` bucket (trips with no device metadata).
@@ -1361,7 +1368,7 @@ add_cell_effort_metrics <- function(df, study_start, study_end) {
 #' @param package Name of the package whose `inst/conf.yml` to read. Defaults
 #'   to `"coasts"`.
 #'
-#' @return Invisibly, a character vector of the uploaded `.zip` object names
+#' @return Invisibly, a character vector of the versioned `.zip` object names
 #'   (or `NULL` if the grid was unavailable or lacked the gear/country columns).
 #'
 #' @seealso [aggregate_pds_effort()], [export_pds_spatial()],
@@ -1371,6 +1378,7 @@ add_cell_effort_metrics <- function(df, study_start, study_end) {
 #' @export
 export_effort_gear_shapefiles <- function(
   h3_res = 9L,
+  min_trips = 3L,
   countries = NULL,
   log_threshold = logger::DEBUG,
   package = "coasts"
@@ -1423,6 +1431,32 @@ export_effort_gear_shapefiles <- function(
     "Exporting gear shapefiles for: {paste(countries, collapse = ', ')}"
   )
 
+  public_opts <- resolve_storage_opts(conf, "public", error_if_missing = TRUE)
+
+  grounds <- tryCatch(
+    {
+      grounds_file <- cloud_object_name(
+        prefix = conf$pds$portal$fishing_grounds$file_prefix,
+        extension = "geojson",
+        provider = conf$storage$google$key,
+        options = coasts_opts
+      )
+      download_cloud_file(
+        name = grounds_file,
+        provider = conf$storage$google$key,
+        options = coasts_opts,
+        file = file.path(tempdir(), basename(grounds_file))
+      ) |>
+        sf::read_sf()
+    },
+    error = function(e) {
+      logger::log_warn(
+        "Fishing grounds not found -- zips will hold effort only ({conditionMessage(e)})"
+      )
+      NULL
+    }
+  )
+
   uploaded <- character(0)
 
   for (this_country in countries) {
@@ -1442,6 +1476,7 @@ export_effort_gear_shapefiles <- function(
         unique_trips = sum(.data$unique_trips, na.rm = TRUE),
         n_active_days = length(unique(do.call(c, .data$active_dates)))
       ) |>
+      dplyr::filter(.data$unique_trips >= min_trips) |>
       dplyr::mutate(
         avg_hours_per_day = dplyr::if_else(
           .data$n_active_days > 0,
@@ -1476,6 +1511,34 @@ export_effort_gear_shapefiles <- function(
       quiet = TRUE
     )
 
+    country_grounds <- if (!is.null(grounds) && "country" %in% names(grounds)) {
+      dplyr::filter(grounds, .data$country == this_country)
+    }
+    has_grounds <- !is.null(country_grounds) && nrow(country_grounds) > 0
+    if (has_grounds) {
+      country_grounds |>
+        dplyr::select(
+          "ground_id",
+          "area_km2",
+          fish_hrs = "fishing_hours",
+          trips = "unique_trips",
+          n_days = "n_active_days",
+          fidelity = "avg_fidelity",
+          "constancy",
+          hrs_day = "avg_hours_per_day",
+          visits_day = "avg_visits_per_day",
+          hrs_trip = "hours_per_trip",
+          hrs_km2 = "fishing_hours_per_km2",
+          trips_km2 = "unique_trips_per_km2",
+          hrsday_km2 = "hours_per_day_per_km2"
+        ) |>
+        sf::st_write(
+          dsn = file.path(work_dir, paste0(slug, "_fishing_grounds.shp")),
+          delete_dsn = TRUE,
+          quiet = TRUE
+        )
+    }
+
     yr <- range(df$year, na.rm = TRUE)
     cell_m2 <- tryCatch(
       as.numeric(mean(sf::st_area(sf_obj))),
@@ -1507,7 +1570,32 @@ export_effort_gear_shapefiles <- function(
         "fish_hrs  : total fishing hours (sum across years)",
         "trips     : unique trips (sum across years)",
         "n_days    : active days (distinct calendar days, union across years)",
-        "hrs_day   : fishing hours per active day (fish_hrs / n_days)"
+        "hrs_day   : fishing hours per active day (fish_hrs / n_days)",
+        sprintf(
+          "Rows with fewer than %d trips are left out, so that no single boat can be singled out.",
+          min_trips
+        ),
+        if (has_grounds) {
+          c(
+            "",
+            paste0(slug, "_fishing_grounds - field descriptions"),
+            "Geometry: polygons of neighbouring hexagons fished on regular trips, WGS84",
+            "",
+            "ground_id : ground identifier, as on the Peskas Coasts map",
+            "area_km2  : area in km2",
+            "fish_hrs  : total fishing hours",
+            "trips     : unique trips",
+            "n_days    : active days (distinct calendar days fished anywhere in the ground)",
+            "fidelity  : mean share of a visiting trip's fishing time spent in a cell (0-1)",
+            "constancy : mean share of study days a cell was fished (0-1)",
+            "hrs_day   : mean fishing hours per active day of its cells",
+            "visits_day: mean trips per active day of its cells",
+            "hrs_trip  : mean fishing hours per trip of its cells",
+            "hrs_km2   : fishing hours per km2",
+            "trips_km2 : trips per km2",
+            "hrsday_km2: hrs_day per km2"
+          )
+        }
       ),
       file.path(work_dir, "README.txt")
     )
@@ -1532,6 +1620,15 @@ export_effort_gear_shapefiles <- function(
     )
     logger::log_info("Uploaded: {zip_name}")
     uploaded <- c(uploaded, zip_name)
+
+    public_name <- paste0("pds-spatial/", slug, "_pds_spatial.zip")
+    upload_cloud_file(
+      file = zip_path,
+      provider = conf$storage$google$key,
+      options = public_opts,
+      name = public_name
+    )
+    logger::log_info("Uploaded: {public_opts$bucket}/{public_name}")
 
     unlink(work_dir, recursive = TRUE)
     file.remove(zip_path)
