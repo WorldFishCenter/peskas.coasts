@@ -56,7 +56,10 @@ written by \code{\link[=export_pds_spatial]{export_pds_spatial()}}, when there i
 \item Writes the shapefile sets and a \code{README.txt} data dictionary, zips them,
 uploads a versioned \code{.zip} to the coasts bucket, and the same zip to the
 public bucket (\code{storage.google.options_public}) as
-\verb{pds-spatial/\{country\}_pds_spatial.zip}, a link that never changes.
+\verb{pds-spatial/\{code\}/\{country\}_pds_spatial.zip}, a link that never
+changes. \code{{code}} is an HMAC of the country with the secret
+\code{pds.portal.spatial_zip.link_key}, so one country's link does not reveal
+another's; without the key nothing is made public.
 }
 
 Shapefile fields: \code{h3_id}, \code{gear_class}, \code{fish_hrs} (total fishing hours),

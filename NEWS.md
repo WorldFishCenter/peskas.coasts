@@ -1,3 +1,7 @@
+# coasts 4.31.1
+
+* **CHANGED** Each country's link to its GPS fishing maps carries its own code, so one country's link no longer leads to another's files. The links without a code stop being updated.
+
 # coasts 4.31.0
 
 ## GPS fishing maps for partners at a fixed link

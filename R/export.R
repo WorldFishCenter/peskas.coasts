@@ -1350,7 +1350,10 @@ add_cell_effort_metrics <- function(df, study_start, study_end) {
 #' 5. Writes the shapefile sets and a `README.txt` data dictionary, zips them,
 #'    uploads a versioned `.zip` to the coasts bucket, and the same zip to the
 #'    public bucket (`storage.google.options_public`) as
-#'    `pds-spatial/{country}_pds_spatial.zip`, a link that never changes.
+#'    `pds-spatial/{code}/{country}_pds_spatial.zip`, a link that never
+#'    changes. `{code}` is an HMAC of the country with the secret
+#'    `pds.portal.spatial_zip.link_key`, so one country's link does not reveal
+#'    another's; without the key nothing is made public.
 #'
 #' Shapefile fields: `h3_id`, `gear_class`, `fish_hrs` (total fishing hours),
 #' `trips` (unique trips), `n_days` (active days), `hrs_day` (fishing hours per
@@ -1432,6 +1435,10 @@ export_effort_gear_shapefiles <- function(
   )
 
   public_opts <- resolve_storage_opts(conf, "public", error_if_missing = TRUE)
+  link_key <- conf$pds$portal$spatial_zip$link_key
+  if (!nzchar(link_key %||% "")) {
+    logger::log_warn("No link key set -- skipping the public zips")
+  }
 
   grounds <- tryCatch(
     {
@@ -1621,14 +1628,17 @@ export_effort_gear_shapefiles <- function(
     logger::log_info("Uploaded: {zip_name}")
     uploaded <- c(uploaded, zip_name)
 
-    public_name <- paste0("pds-spatial/", slug, "_pds_spatial.zip")
-    upload_cloud_file(
-      file = zip_path,
-      provider = conf$storage$google$key,
-      options = public_opts,
-      name = public_name
-    )
-    logger::log_info("Uploaded: {public_opts$bucket}/{public_name}")
+    if (nzchar(link_key %||% "")) {
+      code <- substr(as.character(openssl::sha256(slug, key = link_key)), 1, 32)
+      upload_cloud_file(
+        file = zip_path,
+        provider = conf$storage$google$key,
+        options = public_opts,
+        name = paste0("pds-spatial/", code, "/", slug, "_pds_spatial.zip")
+      )
+      # The link itself stays out of the logs: they are public on GitHub.
+      logger::log_info("Uploaded the public zip for {this_country}")
+    }
 
     unlink(work_dir, recursive = TRUE)
     file.remove(zip_path)

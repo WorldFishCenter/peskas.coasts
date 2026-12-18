@@ -104,6 +104,8 @@ default:
       frame_gears:
         file_prefix: frame-gears
         version: latest
+      spatial_zip:
+        link_key: !expr Sys.getenv('PDS_SPATIAL_LINK_KEY')
   tracks_app:
     backup_users:
       file_prefix: backup-users
